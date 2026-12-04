@@ -34,7 +34,7 @@ import type {
   AudienceTotals,
   BusinessResults,
   CampaignBalance,
-  DeliveryChecklist,
+  ClientDeliveryChecklist,
   EngagementRateResult,
   TargetComparison,
   TargetKey,
@@ -290,8 +290,12 @@ interface ReportOverview {
   perMedia: ReportPerMedia[]
   targets: TargetComparison[]
   business: BusinessResults | null
-  /** "Prometido vs entregado" (server-computed); null in an older response. */
-  delivery: DeliveryChecklist | null
+  /**
+   * "Prometido vs entregado" (server-computed); null in an older response. The
+   * agency answer carries the four rows; the portal only the rows that are ok,
+   * so any row may be absent (an absent row is a client-hidden one).
+   */
+  delivery: ClientDeliveryChecklist | null
   /** Four labelled dimensions (agency only on screen); null in an older response. */
   balance: CampaignBalance | null
 }
@@ -355,6 +359,17 @@ function asArray<T>(v: unknown): T[] {
 }
 
 /** Accepts the overview of either API; null when the response predates definitions v2. */
+/** Keeps the checklist rows that look like rows ({ ok: boolean }); anything else is dropped. */
+function pickDeliveryRows(raw: ClientDeliveryChecklist): ClientDeliveryChecklist {
+  const isRow = (v: unknown): boolean => !!v && typeof v === 'object' && typeof (v as { ok?: unknown }).ok === 'boolean'
+  const out: ClientDeliveryChecklist = {}
+  if (isRow(raw.creators)) out.creators = raw.creators
+  if (isRow(raw.pieces)) out.pieces = raw.pieces
+  if (isRow(raw.dates)) out.dates = raw.dates
+  if (isRow(raw.disclosure)) out.disclosure = raw.disclosure
+  return out
+}
+
 function normalizeOverview(raw: unknown): ReportOverview | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
@@ -362,7 +377,7 @@ function normalizeOverview(raw: unknown): ReportOverview | null {
   if (!totals || typeof totals !== 'object' || !totals.audience || typeof totals.audience !== 'object' || !totals.er || typeof totals.er !== 'object') {
     return null
   }
-  const delivery = r.delivery && typeof r.delivery === 'object' ? (r.delivery as DeliveryChecklist) : null
+  const delivery = r.delivery && typeof r.delivery === 'object' ? (r.delivery as ClientDeliveryChecklist) : null
   const balance = r.balance && typeof r.balance === 'object' ? (r.balance as CampaignBalance) : null
   return {
     definitionsVersion: typeof r.definitionsVersion === 'number' ? r.definitionsVersion : undefined,
@@ -371,7 +386,8 @@ function normalizeOverview(raw: unknown): ReportOverview | null {
     perMedia: asArray<ReportPerMedia>(r.perMedia),
     targets: asArray<TargetComparison>(r.targets),
     business: r.business && typeof r.business === 'object' ? (r.business as BusinessResults) : null,
-    delivery: delivery && delivery.creators && delivery.pieces && delivery.dates && delivery.disclosure ? delivery : null,
+    // Any row may be absent (the portal only sends the rows that are ok).
+    delivery: delivery ? pickDeliveryRows(delivery) : null,
     balance: balance && typeof balance.execution === 'string' ? balance : null,
   }
 }
@@ -2460,58 +2476,66 @@ export function CampaignReport({
   // denominator (nothing agreed / dated / in the feed yet) is neither: the row
   // reads as pending, never as "0 de 0 · Revisar". Without an overview.delivery
   // (older response) the rows exist with no figures, so a manual override can
-  // still fill them in.
+  // still fill them in. The portal only sends the rows that are ok: a row
+  // absent from a non-null delivery is a client-hidden one and is not built
+  // (David, 2026-12-04) unless the PM's manual override brings it back.
   const delivery = overview?.delivery ?? null
+  const dCreators = delivery?.creators ?? null
+  const dPieces = delivery?.pieces ?? null
+  const dDates = delivery?.dates ?? null
+  const dDisclosure = delivery?.disclosure ?? null
+  const rowPresent = (key: DeliveryRowKey) => delivery === null || delivery[key] !== undefined
   const ratio = (delivered: number, planned: number) =>
     fill(tr.deliveryRatio, { delivered: fmtN(delivered), planned: fmtN(planned) })
   const computedDeliveryRows: DeliveryComputedRow[] = [
     {
       key: 'creators',
       label: tr.deliveryCreators,
-      planned: delivery ? delivery.creators.planned : null,
-      delivered: delivery ? delivery.creators.delivered : null,
-      ok: delivery?.creators.ok ?? false,
-      empty: !delivery || delivery.creators.planned === 0,
-      value: delivery && delivery.creators.planned > 0 ? ratio(delivery.creators.delivered, delivery.creators.planned) : tr.deliveryCreatorsNone,
+      planned: dCreators ? dCreators.planned : null,
+      delivered: dCreators ? dCreators.delivered : null,
+      ok: dCreators?.ok ?? false,
+      empty: !dCreators || dCreators.planned === 0,
+      value: dCreators && dCreators.planned > 0 ? ratio(dCreators.delivered, dCreators.planned) : tr.deliveryCreatorsNone,
     },
     {
       key: 'pieces',
       label: tr.deliveryPieces,
-      planned: delivery ? delivery.pieces.planned : null,
-      delivered: delivery ? delivery.pieces.delivered : null,
-      ok: delivery?.pieces.ok ?? false,
-      empty: !delivery,
-      value: delivery
-        ? (delivery.pieces.planned !== null ? ratio(delivery.pieces.delivered, delivery.pieces.planned) : fmtN(delivery.pieces.delivered))
+      planned: dPieces ? dPieces.planned : null,
+      delivered: dPieces ? dPieces.delivered : null,
+      ok: dPieces?.ok ?? false,
+      empty: !dPieces,
+      value: dPieces
+        ? (dPieces.planned !== null ? ratio(dPieces.delivered, dPieces.planned) : fmtN(dPieces.delivered))
         : '—',
-      sub: !delivery || delivery.pieces.planned === null ? tr.deliveryNoPlan : undefined,
+      sub: !dPieces || dPieces.planned === null ? tr.deliveryNoPlan : undefined,
     },
     {
       key: 'dates',
       label: tr.deliveryDates,
-      planned: delivery ? delivery.dates.total : null,
-      delivered: delivery ? delivery.dates.inWindow : null,
-      ok: delivery?.dates.ok ?? false,
-      empty: !delivery || delivery.dates.total === 0,
-      value: delivery && delivery.dates.total > 0 ? ratio(delivery.dates.inWindow, delivery.dates.total) : tr.deliveryDatesNone,
+      planned: dDates ? dDates.total : null,
+      delivered: dDates ? dDates.inWindow : null,
+      ok: dDates?.ok ?? false,
+      empty: !dDates || dDates.total === 0,
+      value: dDates && dDates.total > 0 ? ratio(dDates.inWindow, dDates.total) : tr.deliveryDatesNone,
     },
     {
       key: 'disclosure',
       label: tr.deliveryDisclosure,
-      planned: delivery ? delivery.disclosure.total : null,
-      delivered: delivery ? delivery.disclosure.disclosed : null,
-      ok: delivery?.disclosure.ok ?? false,
-      empty: !delivery || delivery.disclosure.total === 0,
-      value: delivery && delivery.disclosure.total > 0 ? ratio(delivery.disclosure.disclosed, delivery.disclosure.total) : tr.deliveryDisclosureNone,
+      planned: dDisclosure ? dDisclosure.total : null,
+      delivered: dDisclosure ? dDisclosure.disclosed : null,
+      ok: dDisclosure?.ok ?? false,
+      empty: !dDisclosure || dDisclosure.total === 0,
+      value: dDisclosure && dDisclosure.total > 0 ? ratio(dDisclosure.disclosed, dDisclosure.total) : tr.deliveryDisclosureNone,
       sub: tr.deliveryDisclosureSub,
     },
   ]
   // The PM's edits (saved config, or the live draft while editing): a manual
   // override replaces the computed planned / delivered / ok / sub-line of its
   // row (a null field keeps the computed one); her extra promises are appended.
+  // A row the server did not send (client-hidden) only appears through an override.
   const deliveryConfig = view.delivery
   const deliveryRows: DeliveryDisplayRow[] = computedDeliveryRows
-    .filter(row => delivery !== null || deliveryConfig.overrides[row.key] !== undefined)
+    .filter(row => rowPresent(row.key) || deliveryConfig.overrides[row.key] !== undefined)
     .map(row => {
       const o = deliveryConfig.overrides[row.key]
       if (!o) return { key: row.key, label: row.label, value: row.value, sub: row.sub, ok: row.ok, empty: row.empty, manual: false }

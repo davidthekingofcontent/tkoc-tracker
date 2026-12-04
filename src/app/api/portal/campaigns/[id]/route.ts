@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { resolveBrandScope, sanitizeCampaignForBrand } from '@/lib/brand-scope'
-import { computeCampaignOverview, stripEconomics } from '@/lib/campaign-overview'
+import { computeCampaignOverview, deliveryForClient, stripEconomics } from '@/lib/campaign-overview'
 import { buildCampaignLearnings, toClientLearnings } from '@/lib/campaign-learnings'
 import { deliveryComputedState, loadReportConfig, reportConfigForBrand } from '@/lib/report-config'
-import type { AudienceTotals, CampaignOverview } from '@/lib/metrics'
+import type { AudienceTotals, CampaignOverview, ClientDeliveryChecklist } from '@/lib/metrics'
 
 // Brands are not a Prisma model: Setting 'campaign_brand_{campaignId}' holds
 // the brandId, and Setting key=brandId holds JSON { name, logo?, ... } (see
@@ -43,8 +43,10 @@ async function resolveCampaignBrand(
 // either — the same policy as /api/portal/overview. Audience figures are the
 // real ones only (real, realPieces, counts per basis); an estimate never
 // reaches the client. The "Prometido vs entregado" checklist (overview.delivery,
-// real data, unaffected by stripEconomics) does travel; the four-dimension
-// balance is agency-only and stays out. Late pieces («fuera de plazo»: days
+// real data, unaffected by stripEconomics) travels, but only its rows that are
+// ok (deliveryForClient; David, 2026-12-04: a pending row is agency work the
+// client never sees, not even in the JSON); the four-dimension balance is
+// agency-only and stays out. Late pieces («fuera de plazo»: days
 // late, late pieces, the team's delivery summary) are team only: dropped by
 // stripEconomics and absent from every allow-list below.
 // Field names match what GET /api/campaigns/[id] exposes so the shared
@@ -78,7 +80,8 @@ interface PortalOverview {
   timeline: CampaignOverview['timeline']
   targets: CampaignOverview['targets']
   business: CampaignOverview['business']
-  delivery: CampaignOverview['delivery']
+  /** Only the rows that are ok: a not-ok row never travels (deliveryForClient). */
+  delivery: ClientDeliveryChecklist
   // Legacy keys kept for old portal clients (same values as the totals above).
   totalMedia: number
   totalLikes: number
@@ -177,14 +180,11 @@ function toPortalOverview(full: CampaignOverview): PortalOverview {
     // The CPM target compares against cost: not for brands.
     targets: ov.targets.filter(t => t.key !== 'cpm'),
     business: ov.business,
-    // Allow-list: the team's delivery summary (late pieces, «fuera de plazo») never travels
-    delivery: {
-      creators: ov.delivery.creators,
-      pieces: ov.delivery.pieces,
-      dates: ov.delivery.dates,
-      disclosure: ov.delivery.disclosure,
-      allOk: ov.delivery.allOk,
-    },
+    // Only the rows that are ok travel. A not-ok row (a caption without
+    // #publicidad, a piece out of the window) is agency work in progress: the
+    // client never sees it, not even in the JSON (David, 2026-12-04). The
+    // team's delivery summary (late pieces, «fuera de plazo») never travels either.
+    delivery: deliveryForClient(ov.delivery),
     totalMedia: totals.media,
     totalLikes: totals.likes,
     totalComments: totals.comments,

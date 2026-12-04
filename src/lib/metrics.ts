@@ -487,6 +487,19 @@ export interface DeliveryChecklist {
   allOk: boolean
 }
 
+/**
+ * The checklist as a CLIENT receives it (portal, brand report): only the rows
+ * with ok === true travel; a row that is not ok is agency work in progress and
+ * is simply absent (David, 2026-12-04: the client never sees a row that is not
+ * at 100 %). missingMediaIds and allOk stay on the server.
+ */
+export type ClientDeliveryChecklist = {
+  creators?: DeliveryChecklist['creators']
+  pieces?: DeliveryChecklist['pieces']
+  dates?: DeliveryChecklist['dates']
+  disclosure?: Omit<DeliveryChecklist['disclosure'], 'missingMediaIds'>
+}
+
 export type BalanceExecution = 'complete' | 'issues' | 'incomplete' | 'no_data'
 export type BalanceResults = 'above' | 'on_target' | 'below' | 'no_targets'
 export type BalanceEfficiency = 'better' | 'in_range' | 'worse' | 'no_data'

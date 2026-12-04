@@ -11,14 +11,15 @@
  * coste = fee acordado o coste; EMV visible = extended, labelled "EMV"; EMV ÷
  * coste se llama "Ratio EMV" (×2,4), nunca ROI. Money is EUR, formatted es-ES.
  * BRAND users never receive cost, CPM, ratio, impressions or estimated audiences
- * (David, 2026-09-08). The delivery checklist and the balance travel with the
- * agency version.
+ * (David, 2026-09-08). The delivery checklist travels in full with the agency
+ * version; a BRAND only receives the rows that are ok, in the overview and in
+ * the summary line (David, 2026-12-04: a pending promise is agency work).
  */
 
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { getSession } from '@/lib/auth'
-import { computeCampaignOverview, stripEconomics } from '@/lib/campaign-overview'
+import { computeCampaignOverview, deliveryForClient, stripEconomics } from '@/lib/campaign-overview'
 import type { AudienceBasis, CampaignOverview, PerInfluencerMetrics } from '@/lib/metrics'
 
 // ============ es-ES formatting (no '$' anywhere) ============
@@ -137,8 +138,8 @@ function buildOverview(ov: CampaignOverview, showEconomics: boolean) {
     emvExtendedFormatted: eur(t.emvExtended),
     targets: ov.targets.filter(tc => showEconomics || tc.key !== 'cpm'),
     business: ov.business,
-    /** "Prometido vs entregado" (real data): creators, pieces, dates, ad identification. */
-    delivery: ov.delivery,
+    /** "Prometido vs entregado" (real data): creators, pieces, dates, ad identification. A brand only receives the rows that are ok. */
+    delivery: showEconomics ? ov.delivery : deliveryForClient(ov.delivery),
   }
   if (!showEconomics) return base
   return {
@@ -184,7 +185,15 @@ function buildSummary(campaignName: string, ov: CampaignOverview, showEconomics:
   lines.push(`EMV: ${eur(t.emvExtended) ?? '—'}`)
   const d = ov.delivery
   const check = (ok: boolean) => (ok ? 'OK' : 'revisar')
-  lines.push(`Prometido vs entregado: creadores ${int(d.creators.delivered)}/${int(d.creators.planned)} (${check(d.creators.ok)}) · piezas ${int(d.pieces.delivered)}${d.pieces.planned !== null ? `/${int(d.pieces.planned)}` : ''} (${check(d.pieces.ok)}) · fechas ${int(d.dates.inWindow)}/${int(d.dates.total)} dentro del periodo (${check(d.dates.ok)}) · identificación legal ${int(d.disclosure.disclosed)}/${int(d.disclosure.total)} (${check(d.disclosure.ok)})`)
+  const deliveryParts = [
+    { ok: d.creators.ok, text: `creadores ${int(d.creators.delivered)}/${int(d.creators.planned)} (${check(d.creators.ok)})` },
+    { ok: d.pieces.ok, text: `piezas ${int(d.pieces.delivered)}${d.pieces.planned !== null ? `/${int(d.pieces.planned)}` : ''} (${check(d.pieces.ok)})` },
+    { ok: d.dates.ok, text: `fechas ${int(d.dates.inWindow)}/${int(d.dates.total)} dentro del periodo (${check(d.dates.ok)})` },
+    { ok: d.disclosure.ok, text: `identificación legal ${int(d.disclosure.disclosed)}/${int(d.disclosure.total)} (${check(d.disclosure.ok)})` },
+  ]
+  // A brand only reads the promises that are met; a pending one is agency work (David, 2026-12-04).
+  const shownParts = showEconomics ? deliveryParts : deliveryParts.filter(p => p.ok)
+  if (shownParts.length > 0) lines.push(`Prometido vs entregado: ${shownParts.map(p => p.text).join(' · ')}`)
   if (showEconomics) {
     lines.push(`Coste: ${eur(t.cost) ?? '—'}${t.membersWithCost < t.members ? ` (${int(t.membersWithCost)} de ${int(t.members)} creadores con coste registrado)` : ''}`)
     lines.push(`Ratio EMV: ${ratio(t.emvRatio) ?? '—'}`)

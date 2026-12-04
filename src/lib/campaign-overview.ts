@@ -56,6 +56,7 @@ import {
   totalCostOf,
   type AudienceResult,
   type CampaignOverview,
+  type ClientDeliveryChecklist,
   type PerInfluencerMetrics,
   type PerMediaMetrics,
   type PlatformBreakdown,
@@ -534,6 +535,23 @@ export function stripEconomics(full: CampaignOverview): CampaignOverview {
     // Efficiency is a cost judgement: never exposed to the client
     balance: { ...overview.balance, efficiency: 'no_data' },
   }
+}
+
+/**
+ * The checklist a CLIENT receives: only the rows that are ok. A row that is
+ * not ok (a creator yet to publish, a piece out of the window, a caption
+ * without #publicidad) is agency work in progress, never a client-facing
+ * claim, so it does not travel at all — not even as a flag (David,
+ * 2026-12-04). The report component hides not-ok rows on screen too; this
+ * keeps them out of the JSON the browser receives as well.
+ */
+export function deliveryForClient(d: DeliveryChecklist): ClientDeliveryChecklist {
+  const out: ClientDeliveryChecklist = {}
+  if (d.creators.ok) out.creators = { ...d.creators }
+  if (d.pieces.ok) out.pieces = { ...d.pieces }
+  if (d.dates.ok) out.dates = { ...d.dates }
+  if (d.disclosure.ok) out.disclosure = { disclosed: d.disclosure.disclosed, total: d.disclosure.total, ok: true }
+  return out
 }
 
 /**
