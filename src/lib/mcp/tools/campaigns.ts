@@ -93,19 +93,17 @@ export const listCampaigns = defineTool({
     const limit = clampLimit(args.limit)
     const byBrand = args.brand ? await campaignsOfBrand(args.brand) : null
     const brand = byBrand ? { asked: shortText(args.brand, 100), matched: shortTexts(byBrand.brands, 50, 120) } : null
-    if (byBrand && byBrand.campaignIds.length === 0) {
+    if (byBrand && byBrand.brands.length === 0) {
       return {
         status: args.status ?? 'all',
         brand,
-        note:
-          byBrand.brands.length === 0
-            ? 'No brand name contains that text. Call list_campaigns without brand to see the brand of every campaign.'
-            : 'That brand has no campaigns.',
+        note: 'No brand name contains that text. Call list_campaigns without brand to see the brand of every campaign.',
         campaigns: listEnvelope([], 0, limit, LIST_CAMPAIGNS_NARROW),
       }
     }
     const where: Prisma.CampaignWhereInput = {
       ...(args.status ? { status: args.status } : {}),
+      // `in: []` matches nothing: a brand with no campaign still answers an empty list below
       ...(byBrand ? { id: { in: byBrand.campaignIds } } : {}),
     }
     const [rows, total] = await Promise.all([
@@ -121,9 +119,12 @@ export const listCampaigns = defineTool({
     const items = rows.map(r =>
       serializeCampaign(r, { brand: brands.get(r.id) ?? null, creators: r._count.influencers, pieces: r._count.media }),
     )
+    // A brand that matched but has no campaign here (none linked, deleted, or none in that status) is said, not left to guess
+    const note = byBrand && total === 0 ? (args.status ? `That brand has no campaign in status ${args.status}.` : 'That brand has no campaigns.') : null
     return {
       status: args.status ?? 'all',
       ...(brand ? { brand } : {}),
+      ...(note ? { note } : {}),
       campaigns: listEnvelope(items, total, limit, LIST_CAMPAIGNS_NARROW),
     }
   },

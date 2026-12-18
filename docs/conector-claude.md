@@ -43,19 +43,18 @@ Los pasos son los mismos en los dos sitios. Comprobados con la guía oficial de 
 
 1. Abre «Customize» y entra en «Connectors».
 2. Pulsa «+» («Add») y elige «Add custom connector».
-3. En el nombre escribe `TKOC Intelligence`.
-4. En la URL pega `https://intelligence.thekingofcontent.agency/api/mcp`. Tal cual, sin barra al final.
-5. Pulsa «Continue».
-6. Claude rellena el nombre y propone los ajustes de acceso. Pueden estar plegados en «Other options» o «Advanced». Compruébalos:
+3. En la URL pega `https://intelligence.thekingofcontent.agency/api/mcp`. Tal cual, sin barra al final.
+4. Pulsa «Continue».
+5. Claude propone un nombre y los ajustes de acceso. Comprueba que el nombre sea `TKOC Intelligence` y, si no, escríbelo. Los ajustes pueden estar plegados en «Other options» o «Advanced»:
    - En «Sign-in method», tiene que estar «OAuth».
    - En cómo se identifica Claude ante el servidor, elige «Automatic registration (DCR)». NO elijas «Claude's OAuth client (CIMD)», aunque salga marcada o recomendada: este servidor no la admite, y con ella lo normal es que la conexión no llegue a abrir la pantalla de permiso. Tampoco «Your own OAuth client». Si Claude ya marca «Automatic registration (DCR)» como detectada, déjala.
    - No añadas cabeceras («Add extra header») ni clave de API.
-7. Pulsa «Add».
-8. Pulsa «Connect». Claude abre la plataforma en el navegador.
-9. Si no tienes la sesión abierta, entra con tu cuenta de administrador.
-10. Aparece la pantalla de permiso. Léela: dice quién pide acceso y qué podrá hacer (lo verás en el apartado siguiente).
-11. Pulsa «Permitir». Con «Cancelar» no se conecta nada.
-12. Vuelves a Claude con el conector listo.
+6. Pulsa «Add».
+7. Pulsa «Connect». Claude abre la plataforma en el navegador.
+8. Si no tienes la sesión abierta, entra con tu cuenta de administrador.
+9. Aparece la pantalla de permiso. Léela: dice quién pide acceso y qué podrá hacer (lo verás en el apartado siguiente).
+10. Pulsa «Permitir». Con «Cancelar» no se conecta nada.
+11. Vuelves a Claude con el conector listo.
 
 En cada chat, el conector se enciende o se apaga en el botón «+» del chat, en «Connectors».
 
@@ -67,7 +66,7 @@ Ahí no lo añade cada persona: lo añade un Owner de la organización de Claude
 
 1. El Owner abre «Organization settings» y entra en «Connectors».
 2. Pulsa «Add», pasa el ratón por «Custom» y elige «Web». Si ofrece «Auto-connect», no lo actives: cada administrador tiene que entrar con su propia cuenta de la plataforma.
-3. Escribe el nombre y la URL como arriba y sigue los pasos 5 a 7 («Sign-in method»: «OAuth»; identificación: «Automatic registration (DCR)»).
+3. Pega la URL como arriba y sigue los pasos 4 a 6 (nombre `TKOC Intelligence`; «Sign-in method»: «OAuth»; identificación: «Automatic registration (DCR)»).
 4. Después, cada administrador de TKOC Intelligence que quiera usarlo abre «Customize», «Connectors», busca el conector con la etiqueta «Custom» y pulsa «Connect». Inicia sesión en la plataforma y pulsa «Permitir».
 
 Cada administrador queda con su propia conexión. Un empleado de la plataforma no puede conectarlo aunque lo vea en Claude.

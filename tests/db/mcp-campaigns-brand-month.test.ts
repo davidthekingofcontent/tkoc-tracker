@@ -23,6 +23,19 @@ import { campaignsOfBrand } from '@/lib/mcp/tools/brands'
  */
 
 const caller = { grantId: 'g-brand-month', userId: 'u-brand-month' }
+
+/** Every key of a value, at any depth. */
+function keysOf(value: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) for (const v of value) keysOf(v, out)
+  else if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      out.add(k)
+      keysOf(v, out)
+    }
+  }
+  return out
+}
+const MONEY_KEY = /fee|cost|emv|cpm|budget|revenue|roas|estimat|internal|efficien/i
 const run = (name: string, args: Record<string, unknown>) => MCP_TOOLS.find(t => t.name === name)!.prepare(args).run(caller)
 
 const created = { userIds: [] as string[], campaignIds: [] as string[], influencerIds: [] as string[], settingKeys: [] as string[] }
@@ -56,19 +69,22 @@ beforeAll(async () => {
 
   const viledaBrand = `brand_${Date.now()}_${tag}a`
   const dorcoBrand = `brand_${Date.now()}_${tag}b`
+  // A brand document that no campaign is linked to
+  const idleBrand = `brand_${Date.now()}_${tag}c`
   // A brand_ig_* document with a name that would match: it is another family of settings, never a brand
   const notABrand = `brand_ig_${viledaBrand}_${tag}`
   await prisma.setting.createMany({
     data: [
       { key: viledaBrand, value: JSON.stringify({ name: 'Vileda España', website: 'https://web-inventada.test/NO-DEBE-SALIR' }) },
       { key: dorcoBrand, value: JSON.stringify({ name: 'DORCO' }) },
+      { key: idleBrand, value: JSON.stringify({ name: `Marca Sin Campañas ${tag}` }) },
       { key: notABrand, value: JSON.stringify({ name: 'Vileda falsa', accessToken: 'TOKEN-NO-DEBE-SALIR' }) },
       { key: `campaign_brand_${macros}`, value: viledaBrand },
       { key: `campaign_brand_${micros}`, value: viledaBrand },
       { key: `campaign_brand_${dorco}`, value: dorcoBrand },
     ],
   })
-  created.settingKeys.push(viledaBrand, dorcoBrand, notABrand, `campaign_brand_${macros}`, `campaign_brand_${micros}`, `campaign_brand_${dorco}`)
+  created.settingKeys.push(viledaBrand, dorcoBrand, idleBrand, notABrand, `campaign_brand_${macros}`, `campaign_brand_${micros}`, `campaign_brand_${dorco}`)
 
   const marta = await prisma.influencer.create({ data: { username: `marta_${tag}`, platform: 'INSTAGRAM', displayName: 'Marta Inventada', followers: 50000 } })
   created.influencerIds.push(marta.id)
@@ -101,7 +117,7 @@ afterAll(async () => {
 })
 
 describe('list_campaigns with brand', () => {
-  type Listed = { status: string; brand?: { asked: string; matched: string[] }; note?: string; campaigns: { returned: number; total: number; items: Array<{ id: string; brand: string | null }> } }
+  type Listed = { status: string; brand?: { asked: string; matched: string[] }; note?: string; campaigns: { returned: number; total: number; truncated: boolean; truncation?: string; items: Array<{ id: string; brand: string | null }> } }
 
   it('finds the campaigns of a brand by part of its name, case and accents ignored, and says which brands matched', async () => {
     const out = (await run('list_campaigns', { brand: 'VILEDA' })) as Listed
@@ -119,11 +135,29 @@ describe('list_campaigns with brand', () => {
     expect(other.campaigns.items.map(c => c.id)).toEqual([dorco])
   })
 
-  it('combines with status, and says when the brand exists but has no such campaign', async () => {
+  it('combines with status, and says when the brand exists but has no campaign in that status', async () => {
     const out = (await run('list_campaigns', { brand: 'vileda', status: 'ARCHIVED' })) as Listed
     expect(out.brand?.matched).toEqual(['Vileda España'])
     expect(out.campaigns).toMatchObject({ returned: 0, total: 0 })
     expect(out.status).toBe('ARCHIVED')
+    expect(out.note).toBe('That brand has no campaign in status ARCHIVED.')
+  })
+
+  it('says when the brand exists but no campaign is linked to it', async () => {
+    const out = (await run('list_campaigns', { brand: 'sin campañas' })) as Listed
+    expect(out.brand?.matched).toHaveLength(1)
+    expect(out.brand?.matched[0]).toMatch(/^Marca Sin Campañas /)
+    expect(out.campaigns).toMatchObject({ returned: 0, total: 0, items: [] })
+    expect(out.note).toBe('That brand has no campaigns.')
+  })
+
+  it('cuts by limit inside the brand and says how to see the rest', async () => {
+    const out = (await run('list_campaigns', { brand: 'vileda', limit: 1 })) as Listed
+    expect(out.campaigns).toMatchObject({ returned: 1, total: 2, truncated: true })
+    expect(out.campaigns.truncation).toContain('Showing 1 of 2')
+    expect(out.campaigns.truncation).toContain('brand')
+    expect([macros, micros]).toContain(out.campaigns.items[0].id)
+    expect(out.note).toBeUndefined()
   })
 
   it('says when no brand has that name, and never takes a brand from the other brand_* families of the settings table', async () => {
@@ -194,8 +228,8 @@ describe('get_campaign with byMonth', () => {
     expect(october.pieces + november.pieces + w.pieces).toBe(out.totals.pieces)
     expect(october.views + november.views + w.views).toBe(out.totals.views)
     expect(october.interactions + november.interactions + w.interactions).toBe(out.totals.interactions)
-    // No money anywhere without the flag
-    expect(JSON.stringify(out)).not.toMatch(/emv|internalEconomics|cost|fee/i)
+    // No money key anywhere without the flag (keys, not text: ids and names are random)
+    expect([...keysOf(out)].filter(k => MONEY_KEY.test(k))).toEqual([])
   })
 
   it('carries the EMV of each month only with includeEconomics, inside an internal block that adds up to the campaign EMV', async () => {
