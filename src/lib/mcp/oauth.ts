@@ -376,7 +376,7 @@ async function deleteClients(clientIds: string[]): Promise<void> {
 
 /**
  * The registration allowance a caller spends: its own (10 per hour) for any
- * address, one shared and larger allowance for Anthropic's egress range, from
+ * address, one shared and larger allowance for Anthropic's egress ranges, from
  * which every claude.ai and desktop user registers (see
  * CLAUDE_EGRESS_REGISTRATION_RATE_LIMIT in ./config).
  */
@@ -390,7 +390,7 @@ function registrationAllowance(address: string): { key: string; max: number; win
 /**
  * POST /api/oauth/register. `input` is the parsed JSON body, `ip` the caller's
  * address (`clientIp(request.headers)`). Rate limited HERE (10 per hour per
- * address; Anthropic's egress range shares one allowance of 300 per hour):
+ * address; Anthropic's egress ranges share one allowance of 300 per hour):
  * the route must not limit again. Returns the JSON to answer with status 201.
  * Throws OAuthError: `invalid_redirect_uri` / `invalid_client_metadata`
  * (400), `temporarily_unavailable` (429 over the rate limit, 503 when the

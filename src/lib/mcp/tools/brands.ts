@@ -65,3 +65,50 @@ export async function brandNamesByCampaign(campaignIds: string[]): Promise<Map<s
   }
   return out
 }
+
+/** A brand name as it is compared: lower case, accents removed, spaces collapsed. */
+export function normalizeBrandName(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * The campaigns of the brands whose name contains `text` (case and accents
+ * ignored, so "vileda" finds "Vileda España"). Two queries whatever the
+ * number of brands: the brand documents (of which, as above, only the name
+ * is read) and the campaign → brand links. Returns the names of the brands
+ * that matched, sorted, and the ids of their campaigns.
+ */
+export async function campaignsOfBrand(text: string): Promise<{ brands: string[]; campaignIds: string[] }> {
+  const wanted = normalizeBrandName(text)
+  if (!wanted) return { brands: [], campaignIds: [] }
+
+  const docs = await prisma.setting.findMany({
+    where: { key: { startsWith: 'brand_' }, NOT: NOT_A_BRAND.map(prefix => ({ key: { startsWith: prefix } })) },
+    select: { key: true, value: true },
+  })
+  const nameOf = new Map<string, string>()
+  for (const d of docs) {
+    if (!isBrandId(d.key)) continue
+    const name = brandNameFromSetting(d.value)
+    if (name && normalizeBrandName(name).includes(wanted)) nameOf.set(d.key, name)
+  }
+  if (nameOf.size === 0) return { brands: [], campaignIds: [] }
+
+  const links = await prisma.setting.findMany({
+    where: { key: { startsWith: CAMPAIGN_BRAND_PREFIX }, value: { in: Array.from(nameOf.keys()) } },
+    select: { key: true, value: true },
+  })
+  const campaignIds = new Set<string>()
+  for (const link of links) {
+    if (link.key.startsWith(CAMPAIGN_BRAND_PREFIX) && nameOf.has(link.value)) campaignIds.add(link.key.slice(CAMPAIGN_BRAND_PREFIX.length))
+  }
+  return {
+    brands: Array.from(new Set(nameOf.values())).sort((a, b) => a.localeCompare(b, 'es')),
+    campaignIds: Array.from(campaignIds),
+  }
+}

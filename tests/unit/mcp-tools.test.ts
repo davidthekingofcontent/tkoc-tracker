@@ -483,7 +483,9 @@ describe('the tools on a database that returns every column of every row', () =>
 
   const CALLS: Array<[string, Record<string, unknown>]> = [
     ['list_campaigns', {}],
+    ['list_campaigns', { brand: 'marca' }],
     ['get_campaign', { campaignId: 'c1' }],
+    ['get_campaign', { campaignId: 'c1', byMonth: true }],
     ['list_campaign_creators', { campaignId: 'c1' }],
     ['list_campaign_media', { campaignId: 'c1' }],
     ['find_creator', { query: 'marta' }],
@@ -506,6 +508,28 @@ describe('the tools on a database that returns every column of every row', () =>
   it('really went through the rows of that database', async () => {
     const campaigns = (await run('list_campaigns', {})) as { campaigns: { items: Array<{ id: string; brand: string | null }> } }
     expect(campaigns.campaigns.items).toMatchObject([{ id: 'c1', brand: 'Marca Inventada', creators: 1, pieces: 3 }])
+    // The brand filter: part of the name, case and accents ignored, and the names that matched are said
+    const byBrand = (await run('list_campaigns', { brand: 'MARCA inventáda' })) as { brand: { asked: string; matched: string[] }; campaigns: { items: Array<{ id: string }> } }
+    expect(byBrand.brand).toEqual({ asked: 'MARCA inventáda', matched: ['Marca Inventada'] })
+    expect(byBrand.campaigns.items.map(c => c.id)).toEqual(['c1'])
+    const noBrand = (await run('list_campaigns', { brand: 'otra marca' })) as { brand: { matched: string[] }; note: string; campaigns: { returned: number; total: number } }
+    expect(noBrand.brand.matched).toEqual([])
+    expect(noBrand.campaigns).toMatchObject({ returned: 0, total: 0 })
+    expect(noBrand.note).toMatch(/No brand name contains that text/)
+    // The months: the three pieces of October in one row, with the rule of the campaign total for the ER
+    const monthly = (await run('get_campaign', { campaignId: 'c1', byMonth: true })) as {
+      byMonth: { timeZone: string; months: Array<Record<string, unknown>>; withoutDate: { pieces: number; views: number } }
+    }
+    expect(monthly.byMonth.timeZone).toBe('Europe/Madrid')
+    expect(monthly.byMonth.withoutDate).toMatchObject({ pieces: 0, views: 0 })
+    expect(monthly.byMonth.months).toEqual([
+      expect.objectContaining({
+        month: '2026-10', pieces: 3, posts: 3, stories: 0, piecesDeletedByCreator: 0, creatorsWithPieces: 1,
+        views: 10000, interactions: 360, piecesWithRealViews: 2,
+        engagementRate: { percent: null, pieces: 2, notPublishedBecause: 'insufficient_sample' },
+      }),
+    ])
+    expect(Object.keys(monthly.byMonth.months[0])).not.toContain('internalEconomics')
     const media = (await run('list_campaign_media', { campaignId: 'c1' })) as { pieces: { returned: number; items: Array<{ creator: string }> } }
     expect(media.pieces.returned).toBe(3)
     expect(media.pieces.items[0].creator).toBe('marta_fit')
@@ -531,6 +555,16 @@ describe('the tools on a database that returns every column of every row', () =>
     const { internalEconomics: _money, ...rest } = campaign
     void _money
     expect([...keysOf(rest)].filter(k => MONEY_KEY.test(k))).toEqual([])
+
+    // By month, the EMV of each month travels only with the flag, inside its own internal block
+    const monthly = (await run('get_campaign', { campaignId: 'c1', byMonth: true, includeEconomics: true })) as {
+      byMonth: { months: Array<{ month: string; internalEconomics: { internal: boolean; emv: { estimate: boolean; extended: number; basic: number } } }> }
+    }
+    expectClean(monthly)
+    expect(monthly.byMonth.months).toHaveLength(1)
+    expect(monthly.byMonth.months[0].internalEconomics).toMatchObject({ internal: true, emv: { estimate: true } })
+    expect(monthly.byMonth.months[0].internalEconomics.emv.extended).toBeGreaterThan(0)
+    expect(monthly.byMonth.months[0].internalEconomics.emv.extended).toBeCloseTo(campaign.internalEconomics.emv.extended, 1)
 
     const creators = (await run('list_campaign_creators', { campaignId: 'c1', includeEconomics: true })) as {
       internalNotice: string
@@ -737,6 +771,10 @@ describe('the eight tools', () => {
       ['list_campaigns', { limit: 0 }],
       ['list_campaigns', { limit: 201 }],
       ['list_campaigns', { limit: 2.5 }],
+      ['list_campaigns', { brand: '' }],
+      ['list_campaigns', { brand: '   ' }],
+      ['list_campaigns', { brand: 'x'.repeat(101) }],
+      ['get_campaign', { campaignId: 'c1', byMonth: 'yes' }],
       ['list_campaign_media', { campaignId: 'c1', since: '05/10/2026' }],
       ['list_campaign_media', { campaignId: 'c1', until: '2026-02-30' }],
       ['list_campaign_media', { campaignId: 'c1', type: 'TWEET' }],
@@ -751,6 +789,9 @@ describe('the eight tools', () => {
     }
     // And what a well-formed call leaves in the log
     expect(tool('get_campaign').prepare({ campaignId: 'c1' }).summary).toBe('campaignId=c1 includeEconomics=false')
+    expect(tool('get_campaign').prepare({ campaignId: 'c1', byMonth: true }).summary).toBe('campaignId=c1 includeEconomics=false byMonth=true')
+    // A brand name is free text: the log keeps its length only
+    expect(tool('list_campaigns').prepare({ status: 'ACTIVE', brand: ' Vileda España ' }).summary).toBe('status=ACTIVE brand=(text, 13 chars)')
     expect(tool('list_campaign_media').prepare({ campaignId: 'c1', creator: '@marta_fit', type: 'REEL', since: '2026-10-01', limit: 5 }).summary).toBe(
       'campaignId=c1 creator=@marta_fit type=REEL since=2026-10-01 limit=5',
     )
@@ -821,8 +862,8 @@ describe('the eight tools', () => {
     })
     const props = Object.fromEntries(tools.map(t => [t.name, Object.keys(t.inputSchema.properties ?? {})]))
     expect(props).toEqual({
-      list_campaigns: ['status', 'limit'],
-      get_campaign: ['campaignId', 'includeEconomics'],
+      list_campaigns: ['status', 'brand', 'limit'],
+      get_campaign: ['campaignId', 'includeEconomics', 'byMonth'],
       list_campaign_creators: ['campaignId', 'includeEconomics', 'limit'],
       list_campaign_media: ['campaignId', 'creator', 'type', 'since', 'until', 'limit'],
       find_creator: ['query', 'platform', 'limit'],

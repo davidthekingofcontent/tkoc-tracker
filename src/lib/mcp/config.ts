@@ -131,8 +131,8 @@ export const REFRESH_REUSE_LEEWAY_MS = MINUTE
 /** Client registration: 10 per hour per address (outside Anthropic's egress range). */
 export const REGISTRATION_RATE_LIMIT = { max: 10, windowMs: HOUR } as const
 /**
- * Client registration from Anthropic's egress range (CLAUDE_EGRESS_IPV4):
- * ONE allowance shared by the whole range, much larger. Every claude.ai and
+ * Client registration from Anthropic's egress ranges (CLAUDE_EGRESS_IPV4):
+ * ONE allowance shared by all of them, much larger. Every claude.ai and
  * desktop user in the world registers from those few addresses, so 10 per
  * hour per address would let anyone with a Claude account block the owner by
  * clicking Connect ten times. The table itself stays bounded by MAX_CLIENTS
@@ -171,15 +171,26 @@ export const ARGS_SUMMARY_MAX_CHARS = 300
 export const LIST_DEFAULT_LIMIT = 50
 export const LIST_MAX_LIMIT = 200
 
-// ---- Anthropic's egress range ----
+// ---- Anthropic's egress ranges ----
+
+/** One IPv4 range in CIDR form: `base`/`prefixBits`. */
+export interface Ipv4Range {
+  base: string
+  prefixBits: number
+}
 
 /**
- * The addresses claude.ai and the desktop app call connectors from
- * (Anthropic's published egress range). Claude Code calls from the user's own
- * machine instead. Only used to pick the registration allowance: being in the
+ * The addresses claude.ai and the desktop app call connectors from:
+ * Anthropic's published outbound ranges (platform.claude.com/docs/en/api/ip-addresses,
+ * read on 18 Dec 2026; connectors call from 160.79.104.0/21 or 153.61.216.0/21,
+ * and the /20 below covers the latter). Claude Code calls from the user's own
+ * machine instead. Only used to pick the registration allowance: being in a
  * range opens nothing else.
  */
-export const CLAUDE_EGRESS_IPV4 = { base: '160.79.104.0', prefixBits: 21 } as const
+export const CLAUDE_EGRESS_IPV4: readonly Ipv4Range[] = [
+  { base: '160.79.104.0', prefixBits: 21 },
+  { base: '153.61.208.0', prefixBits: 20 },
+]
 
 /** A dotted IPv4 address as a 32-bit number, or null when it is not exactly one. */
 function ipv4ToNumber(address: string): number | null {
@@ -195,19 +206,25 @@ function ipv4ToNumber(address: string): number | null {
   return value
 }
 
+/** True when the address number `ip` falls inside `range`, edges included. */
+function inRange(ip: number, range: Ipv4Range): boolean {
+  const base = ipv4ToNumber(range.base)
+  if (base === null) return false
+  const size = 2 ** (32 - range.prefixBits)
+  return ip >= base && ip < base + size
+}
+
 /**
  * True when `address` (as clientIp of src/lib/rate-limiter.ts returns it) is
- * inside CLAUDE_EGRESS_IPV4. Accepts the IPv4-mapped IPv6 form
+ * inside one of CLAUDE_EGRESS_IPV4. Accepts the IPv4-mapped IPv6 form
  * (`::ffff:160.79.104.10`). Anything else, malformed text included, is false.
  */
 export function isClaudeEgressAddress(address: unknown): boolean {
   if (typeof address !== 'string') return false
   const plain = address.trim().replace(/^::ffff:/i, '')
   const ip = ipv4ToNumber(plain)
-  const base = ipv4ToNumber(CLAUDE_EGRESS_IPV4.base)
-  if (ip === null || base === null) return false
-  const size = 2 ** (32 - CLAUDE_EGRESS_IPV4.prefixBits)
-  return ip >= base && ip < base + size
+  if (ip === null) return false
+  return CLAUDE_EGRESS_IPV4.some(range => inRange(ip, range))
 }
 
 // ---- Redirect URIs ----

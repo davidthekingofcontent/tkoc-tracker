@@ -1,6 +1,6 @@
 # Conector de Claude para TKOC Intelligence
 
-Guía para el dueño de la plataforma. Actualizada el 12 de noviembre de 2026, cuando el conector pasó de solo leer a poder hacer cambios.
+Guía para el dueño de la plataforma. Actualizada el 18 de diciembre de 2026: ese día quedó conectado desde claude.ai, los menús se volvieron a comprobar con la guía oficial de Claude, y las consultas aprendieron a filtrar las campañas por marca y a dar las cifras de una campaña por mes. El 12 de noviembre de 2026 el conector pasó de solo leer a poder hacer cambios.
 
 ## Qué es
 
@@ -37,19 +37,19 @@ También está en Ajustes, pestaña Integraciones, en la tarjeta «Conexiones co
 
 ## Cómo conectarlo
 
-### En la app de escritorio de Claude o en claude.ai (plan Free, Pro o Max)
+### En la app de escritorio de Claude o en claude.ai (plan Free, Pro, Max o Ultra)
 
-Los pasos son los mismos en los dos sitios. Comprobados con la guía oficial de Claude el 12 de noviembre de 2026.
+Los pasos son los mismos en los dos sitios. Comprobados con la guía oficial de Claude el 18 de diciembre de 2026, el mismo día en que David lo conectó así. En el plan Free solo cabe un conector personalizado.
 
 1. Abre «Customize» y entra en «Connectors».
 2. Pulsa «+» («Add») y elige «Add custom connector».
 3. En el nombre escribe `TKOC Intelligence`.
 4. En la URL pega `https://intelligence.thekingofcontent.agency/api/mcp`. Tal cual, sin barra al final.
 5. Pulsa «Continue».
-6. Si Claude pregunta por los ajustes de acceso:
-   - En «Authentication», elige «Sign in now».
-   - En «OAuth client», elige «Register automatically». NO elijas «Use Claude's published identity», aunque salga marcada como recomendada: este servidor no la admite y la conexión fallaría. Si Claude ya marca «Register automatically» como «Detected», déjala.
-   - No escribas nada en «Request headers».
+6. Claude rellena el nombre y propone los ajustes de acceso. Pueden estar plegados en «Other options» o «Advanced». Compruébalos:
+   - En «Sign-in method», tiene que estar «OAuth».
+   - En cómo se identifica Claude ante el servidor, elige «Automatic registration (DCR)». NO elijas «Claude's OAuth client (CIMD)», aunque salga marcada o recomendada: este servidor no la admite, y con ella lo normal es que la conexión no llegue a abrir la pantalla de permiso. Tampoco «Your own OAuth client». Si Claude ya marca «Automatic registration (DCR)» como detectada, déjala.
+   - No añadas cabeceras («Add extra header») ni clave de API.
 7. Pulsa «Add».
 8. Pulsa «Connect». Claude abre la plataforma en el navegador.
 9. Si no tienes la sesión abierta, entra con tu cuenta de administrador.
@@ -66,8 +66,8 @@ Si tu Claude está en español, los nombres del menú pueden aparecer traducidos
 Ahí no lo añade cada persona: lo añade un Owner de la organización de Claude, una vez.
 
 1. El Owner abre «Organization settings» y entra en «Connectors».
-2. Pulsa «Add», después «Custom» y, si pregunta el tipo, «Web».
-3. Escribe el nombre y la URL como arriba y sigue los pasos 5 a 7 (en «OAuth client», «Register automatically»).
+2. Pulsa «Add», pasa el ratón por «Custom» y elige «Web». Si ofrece «Auto-connect», no lo actives: cada administrador tiene que entrar con su propia cuenta de la plataforma.
+3. Escribe el nombre y la URL como arriba y sigue los pasos 5 a 7 («Sign-in method»: «OAuth»; identificación: «Automatic registration (DCR)»).
 4. Después, cada administrador de TKOC Intelligence que quiera usarlo abre «Customize», «Connectors», busca el conector con la etiqueta «Custom» y pulsa «Connect». Inicia sesión en la plataforma y pulsa «Permitir».
 
 Cada administrador queda con su propia conexión. Un empleado de la plataforma no puede conectarlo aunque lo vea en Claude.
@@ -84,6 +84,8 @@ Cada administrador queda con su propia conexión. Un empleado de la plataforma n
 3. Elige `tkoc` e inicia sesión. Se abre la plataforma en el navegador.
 4. Entra con tu cuenta de administrador si hace falta.
 5. Lee la pantalla de permiso y pulsa «Permitir».
+
+Comprobado el 18 de diciembre de 2026: una sesión de Claude Code abierta dentro de la app de escritorio de Claude usa el conector que ya está conectado en claude.ai, sin estos pasos. La vía de la terminal (`claude mcp add`) está escrita según la documentación de Claude Code y todavía no se ha probado.
 
 ### La pantalla de permiso
 
@@ -122,7 +124,7 @@ No hace falta saber el nombre de ninguna herramienta. Pídeselo con tus palabras
 - Contactos: guardar o corregir la dirección de envío de una creadora.
 - Marcas: crearlas, cambiar su nombre o su web y borrarlas.
 - Invitar a una creadora, por correo, a conectar su cuenta de Instagram.
-- Sigue pudiendo consultarlo todo, como antes: campañas, resultados, creadoras, publicaciones y el estado de la captura.
+- Sigue pudiendo consultarlo todo, como antes: campañas, resultados, creadoras, publicaciones y el estado de la captura. Desde el 18 de diciembre de 2026 también filtra las campañas por marca («las campañas de Vileda») y da las cifras de una campaña mes a mes.
 
 Para lo que no tiene una herramienta propia hay una genérica de último recurso (`platform_request`). Solo llega a una lista cerrada de pantallas de la plataforma y aplica las mismas confirmaciones. Lo demás lo rechaza.
 
@@ -140,6 +142,10 @@ Para lo que no tiene una herramienta propia hay una genérica de último recurso
   Deja una nota interna firmada con tu nombre. Se hace directamente.
 - «Borra la lista "Verano".»
   Borrar no se confirma en el chat: Claude te da un enlace a la plataforma y lo confirmas tú allí.
+- «¿Qué campañas tenemos de Vileda?»
+  Es una consulta. Claude filtra por el nombre de la marca (vale una parte del nombre, sin distinguir mayúsculas ni acentos) y te dice qué marcas ha encontrado con ese nombre.
+- «Dame las cifras de Vileda Macros Noviembre mes a mes.»
+  Es una consulta. Claude reparte las piezas por el mes natural (hora de Madrid) en que se publicaron, también las que llegaron tarde, y aplica a cada mes la misma regla del ER que al total de la campaña. El EMV por mes solo sale si pides cifras internas, y nunca va al cliente.
 
 ## Qué te pide confirmar y cómo
 
@@ -321,7 +327,7 @@ Listas, contactos y marcas:
 Otras:
 
 - `platform_request`: la herramienta genérica de último recurso. Borrar algo o cambiar un widget de captación se confirma en la plataforma.
-- `list_campaigns`, `get_campaign`, `list_campaign_creators`, `list_campaign_media`, `find_creator`, `get_creator`, `capture_status` y `explain_missing_post`: las consultas. No cambian nada.
+- `list_campaigns`, `get_campaign`, `list_campaign_creators`, `list_campaign_media`, `find_creator`, `get_creator`, `capture_status` y `explain_missing_post`: las consultas. No cambian nada. `list_campaigns` admite el filtro por marca (`brand`) y `get_campaign` el desglose por mes natural de Madrid (`byMonth`); en la actividad, el nombre de marca pedido no se guarda, solo su longitud.
 
 ## Cómo revocar una conexión
 
@@ -349,7 +355,7 @@ Esa dirección no sale de `NEXT_PUBLIC_APP_URL`. Sale de `NEXT_PUBLIC_MCP_BASE_U
 ## Si algo no va
 
 - Sale «Solo un administrador puede conectar Claude con la plataforma.» Has entrado con una cuenta que no es de administrador. Entra con la tuya y repite.
-- Al conectar, Claude da un error y no llega a abrir la pantalla de permiso de la plataforma. Casi siempre es que en «OAuth client» quedó elegida «Use Claude's published identity». Quita el conector y vuelve a añadirlo eligiendo «Register automatically».
+- Al conectar, Claude da un error y no llega a abrir la pantalla de permiso de la plataforma. Casi siempre es que quedó elegida «Claude's OAuth client (CIMD)» (en versiones anteriores de Claude, «Use Claude's published identity»). Quita el conector y vuelve a añadirlo eligiendo «Automatic registration (DCR)».
 - Al confirmar una acción sale «La contraseña no era correcta o faltaba». Escribe tu contraseña de la plataforma, la misma con la que entras. Tras cinco fallos seguidos, espera unos minutos.
 - Claude dice que, desde que confirmaste, ha cambiado lo que haría la acción. No se ha hecho nada. Pídele que la prepare otra vez y revisa la vista previa nueva.
 - Claude dice que la conexión es de solo lectura. Es una conexión de antes de las acciones. Quita el conector y vuelve a conectarlo.

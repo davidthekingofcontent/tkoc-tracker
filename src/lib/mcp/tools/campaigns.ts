@@ -14,7 +14,8 @@ import { prisma } from '@/lib/db'
 import { escapeForInsensitiveEquals } from '@/lib/auth'
 import { computeCampaignOverview, stripEconomics } from '@/lib/campaign-overview'
 import type { Prisma } from '@/generated/prisma/client'
-import { brandNamesByCampaign } from './brands'
+import { brandNamesByCampaign, campaignsOfBrand } from './brands'
+import { monthlyBreakdown } from './monthly'
 import {
   INTERNAL_NOTICE,
   serializeBrandTargets,
@@ -38,6 +39,7 @@ import {
   listEnvelope,
   parseDay,
   shortText,
+  shortTexts,
   summarizeHandleArg,
 } from './shared'
 
@@ -59,6 +61,8 @@ const CAMPAIGN_SELECT = {
 
 // ============ list_campaigns ============
 
+const LIST_CAMPAIGNS_NARROW = 'Filter by status or brand, or raise limit (at most 200).'
+
 export const listCampaigns = defineTool({
   name: 'list_campaigns',
   title: 'Listar campañas',
@@ -67,15 +71,43 @@ export const listCampaigns = defineTool({
     'Each row has the campaign id, name, brand (the client), status (ACTIVE, PAUSED or ARCHIVED), type ' +
     '(INFLUENCER_TRACKING, UGC or SOCIAL_LISTENING), networks, start and end dates (UTC days) and the number of ' +
     'creators and of publications. Use it first to find the id that the other campaign tools need. ' +
+    'With brand it returns only the campaigns of that client (the brand name or part of it, case and accents ignored) ' +
+    'and says which brand names matched. ' +
     'No results or money figures here: use get_campaign for those. Capped at 200 rows; the answer says when it was cut.',
   input: {
     status: z.enum(CAMPAIGN_STATUSES).optional().describe('Only campaigns in this status. Leave out for all of them.'),
+    brand: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe(
+        'Only campaigns of this brand (the client): its name or part of it, case and accents ignored ("vileda" finds "Vileda España"). Leave out for every brand.',
+      ),
     limit: limitInput,
   },
-  summarize: args => ({ status: args.status, limit: args.limit }),
+  // The log keeps no free text: a brand name is written as its length only
+  summarize: args => ({ status: args.status, brand: args.brand ? `(text, ${args.brand.trim().length} chars)` : undefined, limit: args.limit }),
   async run(args) {
     const limit = clampLimit(args.limit)
-    const where: Prisma.CampaignWhereInput = args.status ? { status: args.status } : {}
+    const byBrand = args.brand ? await campaignsOfBrand(args.brand) : null
+    const brand = byBrand ? { asked: shortText(args.brand, 100), matched: shortTexts(byBrand.brands, 50, 120) } : null
+    if (byBrand && byBrand.campaignIds.length === 0) {
+      return {
+        status: args.status ?? 'all',
+        brand,
+        note:
+          byBrand.brands.length === 0
+            ? 'No brand name contains that text. Call list_campaigns without brand to see the brand of every campaign.'
+            : 'That brand has no campaigns.',
+        campaigns: listEnvelope([], 0, limit, LIST_CAMPAIGNS_NARROW),
+      }
+    }
+    const where: Prisma.CampaignWhereInput = {
+      ...(args.status ? { status: args.status } : {}),
+      ...(byBrand ? { id: { in: byBrand.campaignIds } } : {}),
+    }
     const [rows, total] = await Promise.all([
       prisma.campaign.findMany({
         where,
@@ -91,7 +123,8 @@ export const listCampaigns = defineTool({
     )
     return {
       status: args.status ?? 'all',
-      campaigns: listEnvelope(items, total, limit, 'Filter by status or raise limit (at most 200).'),
+      ...(brand ? { brand } : {}),
+      campaigns: listEnvelope(items, total, limit, LIST_CAMPAIGNS_NARROW),
     }
   },
 })
@@ -107,16 +140,28 @@ export const getCampaign = defineTool({
     'divided by real views; null with a reason when the sample is too small), the numeric objectives against what ' +
     'was achieved, the delivery checklist (creators, pieces, dates, ad disclosure) and the brand targets that decide ' +
     'which publications count (brand accounts, hashtags, product keywords). ' +
+    'With byMonth: true it adds the same figures split by the calendar month (Europe/Madrid) each piece was published in: ' +
+    'pieces, posts, stories, creators, views, interactions and the engagement rate of every month, under the same rules. ' +
     'By default it returns NO money and NO estimates. With includeEconomics: true it adds an internalEconomics block ' +
-    '(budget, cost, CPM, EMV, estimated audience, results reported by the client), which is internal to the agency. ' +
+    '(budget, cost, CPM, EMV, estimated audience, results reported by the client), which is internal to the agency, ' +
+    'and every month of byMonth gets its EMV. ' +
     'For the per-creator breakdown use list_campaign_creators; for the publications use list_campaign_media.',
   input: {
     campaignId: idInput('The campaign id, as returned by list_campaigns.'),
     includeEconomics: economicsInput,
+    byMonth: z
+      .boolean()
+      .optional()
+      .describe('Set to true to add the figures of the campaign split by the calendar month (Europe/Madrid) of publication. Default false.'),
   },
-  summarize: args => ({ campaignId: args.campaignId, includeEconomics: args.includeEconomics === true }),
+  summarize: args => ({
+    campaignId: args.campaignId,
+    includeEconomics: args.includeEconomics === true,
+    byMonth: args.byMonth === true ? true : undefined,
+  }),
   async run(args) {
     const withEconomics = args.includeEconomics === true
+    const byMonth = args.byMonth === true
     const campaign = await prisma.campaign.findUnique({
       where: { id: args.campaignId },
       select: { ...CAMPAIGN_SELECT, targetAccounts: true, targetHashtags: true, targetKeywords: true },
@@ -133,6 +178,9 @@ export const getCampaign = defineTool({
       ? await prisma.campaign.findUnique({ where: { id: campaign.id }, select: { budget: true } })
       : null
 
+    // The overview keeps no date per piece: for the months, the dates are read by id
+    const postedAt = byMonth ? await postedAtOf(overview.perMedia.map(m => m.id)) : null
+
     return {
       campaign: serializeCampaign(campaign, {
         brand: brands.get(campaign.id) ?? null,
@@ -141,11 +189,19 @@ export const getCampaign = defineTool({
       }),
       brandTargets: serializeBrandTargets(campaign),
       ...serializeCampaignResults(stripEconomics(overview)),
+      ...(postedAt ? { byMonth: monthlyBreakdown(overview.perMedia, postedAt, { withEconomics }) } : {}),
       economicsIncluded: withEconomics,
       ...(withEconomics ? { internalEconomics: serializeCampaignEconomics(overview, { budget: money?.budget }) } : {}),
     }
   },
 })
+
+/** The publication instant of each of the given pieces, by id. One query; nothing else of the row is read. */
+async function postedAtOf(ids: string[]): Promise<Map<string, Date | null>> {
+  if (ids.length === 0) return new Map()
+  const rows = await prisma.media.findMany({ where: { id: { in: ids } }, select: { id: true, postedAt: true } })
+  return new Map(rows.map(r => [r.id, r.postedAt]))
+}
 
 // ============ list_campaign_creators ============
 

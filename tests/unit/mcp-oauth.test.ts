@@ -145,14 +145,22 @@ describe('mcp config: addresses never come from a request', () => {
   })
 })
 
-describe('Anthropic\'s egress range (where claude.ai registers from)', () => {
-  it('is 160.79.104.0/21, edges included, and nothing else', () => {
-    expect(CLAUDE_EGRESS_IPV4).toEqual({ base: '160.79.104.0', prefixBits: 21 })
-    for (const inside of ['160.79.104.0', '160.79.104.10', '160.79.107.255', '160.79.111.255', ' 160.79.108.7 ', '::ffff:160.79.105.1', '::FFFF:160.79.110.2']) {
+describe('Anthropic\'s egress ranges (where claude.ai registers from)', () => {
+  it('are 160.79.104.0/21 and 153.61.208.0/20 (the published outbound ranges, Dec 2026), edges included, and nothing else', () => {
+    expect(CLAUDE_EGRESS_IPV4).toEqual([
+      { base: '160.79.104.0', prefixBits: 21 },
+      { base: '153.61.208.0', prefixBits: 20 },
+    ])
+    for (const inside of [
+      '160.79.104.0', '160.79.104.10', '160.79.107.255', '160.79.111.255', ' 160.79.108.7 ', '::ffff:160.79.105.1', '::FFFF:160.79.110.2',
+      '153.61.208.0', '153.61.215.255', '153.61.216.1', '153.61.223.255', '::ffff:153.61.220.4',
+    ]) {
       expect(isClaudeEgressAddress(inside), inside).toBe(true)
     }
     for (const outside of [
       '160.79.103.255', '160.79.112.0', '160.79.4.1', '161.79.104.1', '60.79.104.1', '203.0.113.7', '10.0.0.1', '127.0.0.1',
+      // The inbound range next to the second outbound one is not where connectors are called from
+      '153.61.207.255', '153.61.224.0', '153.61.0.1', '153.60.210.1',
       '160.79.104', '160.79.104.1.5', '160.79.104.010', '160.79.104.256', '160.79.104.-1', '160.79.104.1:443', '160.79.104.1x',
       '2607:6bc0::10', '::ffff:10.0.0.1', 'unknown', '', ' ', null, undefined, 7, ['160.79.104.1'],
     ]) {
